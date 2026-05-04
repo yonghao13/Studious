@@ -1,0 +1,6 @@
+streamlit
+groq
+chromadb
+pypdf
+python-dotenv
+sentence-transformers
