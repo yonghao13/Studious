@@ -1,6 +1,12 @@
-streamlit
-groq
-chromadb
-pypdf
-python-dotenv
-sentence-transformers
+streamlit==1.49.1
+groq==1.2.0
+chromadb==1.5.8
+pypdf==6.10.2
+python-dotenv==1.2.2
+sentence-transformers==5.4.1
+mcp==2.3.0
+
+# Not used directly. Pinned because the embeddings depend on them.
+torch==2.11.0
+transformers==5.7.0
+numpy==2.3.2
