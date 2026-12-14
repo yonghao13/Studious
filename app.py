@@ -1,13 +1,11 @@
 import os
-import uuid
 from pathlib import Path
 
-import chromadb
 import streamlit as st
 from dotenv import load_dotenv
 from groq import Groq
-from pypdf import PdfReader
-from sentence_transformers import SentenceTransformer
+
+from rag import add_document, chapter_or_week, retrieve
 
 load_dotenv()
 
@@ -15,106 +13,10 @@ BASE_DIR = Path(__file__).resolve().parent
 
 UPLOAD_DIR = BASE_DIR / "data" / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-CHROMA_DIR = BASE_DIR / "vector_store"
 
 GROQ_MODEL = "llama-3.3-70b-versatile"
 
 groq_client = Groq(api_key=os.getenv("GROQ_API_KEY"))
-embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
-
-chroma_client = chromadb.PersistentClient(path=str(CHROMA_DIR))
-collection = chroma_client.get_or_create_collection(name="studious")
-
-
-def extract_pdf_pages(file_path):
-    reader = PdfReader(file_path)
-    pages = []
-
-    for page_number, page in enumerate(reader.pages, start=1):
-        text = page.extract_text() or ""
-
-        if text.strip():
-            pages.append({"page": page_number, "text": text})
-
-    return pages
-
-
-def chunk_text(text, chunk_size=900, overlap=150):
-    chunks = []
-    start = 0
-
-    while start < len(text):
-        end = start + chunk_size
-        chunk = text[start:end].strip()
-
-        if chunk:
-            chunks.append(chunk)
-
-        start += chunk_size - overlap
-
-    return chunks
-
-
-def create_embedding(text):
-    return embedding_model.encode(text).tolist()
-
-
-def add_document(file_path, course, chapter, doc_type):
-    pages = extract_pdf_pages(file_path)
-
-    for page in pages:
-        chunks = chunk_text(page["text"])
-
-        for chunk in chunks:
-            chunk_id = str(uuid.uuid4())
-            embedding = create_embedding(chunk)
-
-            collection.add(
-                ids=[chunk_id],
-                embeddings=[embedding],
-                documents=[chunk],
-                metadatas=[
-                    {
-                        "source": Path(file_path).name,
-                        "course": course,
-                        "chapter": chapter,
-                        "doc_type": doc_type,
-                        "page": page["page"],
-                    }
-                ],
-            )
-
-
-def build_filter(course, chapter, doc_type):
-    filters = []
-
-    if course and course != "All":
-        filters.append({"course": course})
-
-    if chapter and chapter != "All":
-        filters.append({"chapter": chapter})
-
-    if doc_type and doc_type != "All":
-        filters.append({"doc_type": doc_type})
-
-    if not filters:
-        return None
-
-    if len(filters) == 1:
-        return filters[0]
-
-    return {"$and": filters}
-
-
-def retrieve(question, course, chapter, doc_type):
-    question_embedding = create_embedding(question)
-    where_filter = build_filter(course, chapter, doc_type)
-
-    return collection.query(
-        query_embeddings=[question_embedding],
-        n_results=5,
-        where=where_filter,
-    )
 
 
 def generate_answer(question, results):
@@ -124,12 +26,13 @@ def generate_answer(question, results):
     context_parts = []
 
     for document, metadata in zip(documents, metadatas):
+        label, number = chapter_or_week(metadata)
         context_parts.append(
             f"""
 Source: {metadata["source"]}
 Page: {metadata["page"]}
 Course: {metadata["course"]}
-Chapter: {metadata["chapter"]}
+{label.capitalize()}: {number}
 Document type: {metadata["doc_type"]}
 
 Content:
@@ -243,6 +146,7 @@ if st.button("Ask Studious"):
 
             st.markdown("### Sources")
             for document, metadata in zip(results["documents"][0], results["metadatas"][0]):
-                title = f'{metadata["source"]} | page {metadata["page"]} | chapter {metadata["chapter"]}'
+                label, number = chapter_or_week(metadata)
+                title = f'{metadata["source"]} | page {metadata["page"]} | {label} {number}'
                 with st.expander(title):
                     st.write(document)

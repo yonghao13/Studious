@@ -8,3 +8,6 @@ data/uploads/
 vector_store/
 
 .streamlit/secrets.toml
+
+docs/
+
